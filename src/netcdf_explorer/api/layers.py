@@ -458,11 +458,26 @@ class LayerDiscrete(LayerBase):
         return self.data is not None
 
     def build_data(self,ds,path):
-        de = DataEncoder()
-        de.encode(self.get_data(ds[self.band_name]), path)
+        arr = self.get_data(ds[self.band_name])
+        labels = [label for (label, _colour) in self.values.values()]
+        if arr.dtype.kind in "OSU":
+            # the data file holds numbers, so string values are saved as the position of their class in values,
+            # and values not in any class are saved as missing
+            positions = {str(value): position for (position, value) in enumerate(self.values)}
+
+            def get_position(value):
+                if isinstance(value, bytes):
+                    value = value.decode()
+                return positions.get(str(value), np.nan)
+
+            arr = np.vectorize(get_position, otypes=[np.float32])(arr)
+            classes = {str(position): label for (position, label) in enumerate(labels)}
+        else:
+            classes = {str(value): label for (value, label) in zip(self.values, labels)}
+        DataEncoder().encode(arr, path)
         # the page shows each value as its class label, where the value belongs to a class
         options = {"fixed": 0, **self.data}
-        options["classes"] = {str(value): label for (value, (label, _colour)) in self.values.items()}
+        options["classes"] = classes
         return options
 
 class LayerStaticImage(LayerBase):

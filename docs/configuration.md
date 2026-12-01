@@ -286,7 +286,7 @@ A variable with a small number of distinct values, each shown in its own colour.
 |---|---|---|
 | `band` | the layer's name | The variable to show. |
 | `values` | (required) | Maps each value to a `[label, colour]` pair. The colour is a name or `#RRGGBB`; see [Colours](#colours). |
-| `data` | none | Saves the layer's values for the page, so the overlay view shows the value under the mouse. It has the same `label` and `fixed` settings as a [single](#single) layer's `data`, but `{value}` is replaced by the value's label from `values`, and `fixed` defaults to `0` for any value not in `values`. |
+| `data` | none | Saves the layer's values for the page, so the overlay view shows the value under the mouse. It has the same `label` and `fixed` settings as a [single](#single) layer's `data`, but `{value}` is replaced by the value's label from `values`, and `fixed` defaults to `0` for any value not in `values`. If the variable holds strings, a value not in `values` is shown as missing. |
 
 Pixels with any other value are shown in black.
 
