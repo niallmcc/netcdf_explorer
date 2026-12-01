@@ -1035,16 +1035,32 @@ class HtmlView {
         if ("classes" in layer) {
             let table_container_ele = document.getElementById(layer.name + "_classes");
             if (table_container_ele) {
-                let table_html = "<table>";
+                let table_html = "<table class='discrete_legend_table'>";
                 let classes = layer["classes"];
+                let nr_columns = 2;
+                if (Object.keys(classes).length > 3) {
+                    nr_columns = 4;
+                }
+                let column = 0;
                 for (let key in classes) {
                     let label = classes[key]["label"];
                     let colour = classes[key]["colour"];
-                    table_html += "<tr><td>";
+                    if (column == 0) {
+                        table_html += "<tr>";
+                    }
+                    table_html += "<td>";
                     table_html += label;
                     table_html += "</td><td>";
                     table_html += '<div style="background-color:' + colour + ';">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</div>';
-                    table_html += '</td></tr>';
+                    table_html += '</td>';
+                    column += 2;
+                    if (column >= nr_columns) {
+                        table_html += "</tr>";
+                        column = 0;
+                    }
+                }
+                if (column > 0) {
+                    table_html += "</tr>";
                 }
                 table_html += '</table>';
                 table_container_ele.innerHTML = table_html;

@@ -70,6 +70,14 @@ input[type=number] {
     width: 50px;
 }
 
+.discrete_legend_table {
+    border-collapse: collapse;
+}
+
+.discrete_legend_table * {
+    border: 1px solid black;
+}
+
 #map {
     position: absolute; top: 80px; bottom: 0px; left: 0px; right: 0px;
 }

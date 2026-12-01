@@ -118,6 +118,7 @@ class DataImage {
             }
             let label = "{value}";
             let fixed = 2;
+            let classes = null;
             if (layer_name in this.layer_options) {
                 let options = this.layer_options[layer_name];
                 if ("label" in options) {
@@ -126,10 +127,18 @@ class DataImage {
                 if ("fixed" in options) {
                     fixed = options.fixed;
                 }
+                if ("classes" in options) {
+                    classes = options.classes;
+                }
             }
 
             if (!isNaN(v)) {
-                v = v.toFixed(fixed);
+                // a discrete layer's value is shown as the label of its class, if it has one
+                if (classes !== null && String(v) in classes) {
+                    v = classes[String(v)];
+                } else {
+                    v = v.toFixed(fixed);
+                }
             } else {
                 v = "(missing)";
             }

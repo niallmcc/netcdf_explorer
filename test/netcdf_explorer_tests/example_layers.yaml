@@ -113,6 +113,9 @@ layers:
       1: ["low","blue"]
       2: ["medium","purple"]
       3: ["high","red"]
+    data:
+      label: "discrete: {value}"
+
 
   REF:
     label: Reflectance

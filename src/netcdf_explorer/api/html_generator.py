@@ -815,11 +815,10 @@ class HTMLGenerator:
         return self.flatten_layers(self.layer_definitions[::-1], only_grid_view=only_grid_view)[::-1]
 
     def has_data_layers(self):
-        """Return True if any single band layer saves its data, so the page can show data values."""
+        """Return True if any single band or discrete layer saves its data, so the page can show data values."""
         for layer_definition in self.flatten_layers(self.layer_definitions):
-            if layer_definition.has_legend():
-                if isinstance(layer_definition,LayerSingleBand) and layer_definition.save_data():
-                    return True
+            if isinstance(layer_definition,(LayerSingleBand,LayerDiscrete)) and layer_definition.save_data():
+                return True
         return False
 
     @staticmethod

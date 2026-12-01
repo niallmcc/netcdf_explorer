@@ -433,10 +433,11 @@ class LayerMask(LayerBase):
 
 class LayerDiscrete(LayerBase):
 
-    def __init__(self, layer, converter, layer_name, layer_label, selectors, band_name, values):
+    def __init__(self, layer, converter, layer_name, layer_label, selectors, band_name, values, data):
         super().__init__(layer, converter, layer_name, layer_label, selectors)
         self.band_name = band_name
         self.values = values
+        self.data = data
 
     def check(self, ds):
         err = super().check(ds)
@@ -452,6 +453,17 @@ class LayerDiscrete(LayerBase):
 
     def has_legend(self):
         return False
+
+    def save_data(self):
+        return self.data is not None
+
+    def build_data(self,ds,path):
+        de = DataEncoder()
+        de.encode(self.get_data(ds[self.band_name]), path)
+        # the page shows each value as its class label, where the value belongs to a class
+        options = {"fixed": 0, **self.data}
+        options["classes"] = {str(value): label for (value, (label, _colour)) in self.values.items()}
+        return options
 
 class LayerStaticImage(LayerBase):
 
@@ -556,7 +568,8 @@ class LayerFactory:
     def create_discrete(converter, layer_name, layer_label, selectors, layer, in_layer_group):
         layer_band = layer.get("band", layer_name)
         values = require(layer, "values", "layer", layer_name)
-        return LayerDiscrete(layer, converter, layer_name, layer_label, selectors, layer_band, values)
+        data = layer.get("data", None)
+        return LayerDiscrete(layer, converter, layer_name, layer_label, selectors, layer_band, values, data)
 
     @staticmethod
     def create_wms(converter, layer_name, layer_label, selectors, layer, in_layer_group):
