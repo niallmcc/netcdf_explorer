@@ -36,7 +36,7 @@ import logging
 
 from .colours import ColoursToRGB
 
-from .layers import LayerFactory, LayerSingleBand, LayerWMS, LayerDiscrete
+from .layers import LayerFactory, LayerSingleBand, LayerWMS, LayerDiscrete, LayerRGB
 from .expr_parser import ExpressionParser
 from .config_error import ConfigError, require
 
@@ -1033,7 +1033,12 @@ class HTMLGenerator:
         style = {"display": "none"} if hidden else {}
 
         row = slider_table.add_element("tr", attrs={"id":layer_definition.layer_name+"_overlay_row"},style=style)
-        (col1, col2, col3, col4, col5, col6) = [row.add_element("td") for _ in range(6)]
+        (col1, col2) = [row.add_element("td") for _ in range(2)]
+        if isinstance(layer_definition,LayerRGB) or isinstance(layer_definition,LayerDiscrete): # the rgb controls are wide, so they take a single cell spanning columns 3 to 6
+            col3 = row.add_element("td", {"colspan": "4"})
+            (col4, col5, col6) = (None, None, None)
+        else:
+            (col3, col4, col5, col6) = [row.add_element("td") for _ in range(4)]
 
         if group:
             col1.add_text(group.layer_label)
@@ -1068,7 +1073,44 @@ class HTMLGenerator:
                     cmap_selector.add_element("option",option_attrs).add_text(cmap)
 
         elif isinstance(layer_definition,LayerDiscrete):
-            col4.add_element("div", {"id":layer_definition.layer_name+"_classes"})
+            col3.add_element("div", {"id":layer_definition.layer_name+"_classes"})
+        elif isinstance(layer_definition,LayerRGB):
+            self.add_rgb_levels_controls(col3, layer_definition)
+
+    @staticmethod
+    def add_rgb_levels_controls(parent, layer_definition):
+        """Add sliders that adjust the contrast of the red, green and blue in an rgb layer's image.
+
+        Each channel has a black point and a white point, which stretch the values between them to the full range.
+        The page applies them to the image as it is shown, so the image files are not changed.
+        """
+        layer_name = layer_definition.layer_name
+        table = parent.add_element("table", {"class": "rgb_levels_controls"})
+        header = table.add_element("tr")
+        header.add_element("td")
+        for heading in ["Black", "White"]:
+            header.add_element("td", {"colspan": "2"}).add_text(heading)
+        # to the right of the sliders: buttons to set and reset them, and a checkbox to move them together
+        buttons_cell = header.add_element("td", {"rowspan": "4"})
+        buttons_cell.add_element("input", {"type": "button", "value": "Auto", "id": layer_name + "_rgb_levels_auto"})
+        buttons_cell.add_element("br")
+        buttons_cell.add_element("input", {"type": "button", "value": "Reset", "id": layer_name + "_rgb_levels_reset"})
+        buttons_cell.add_element("br")
+        lock_id = layer_name + "_rgb_levels_lock"
+        lock_label = buttons_cell.add_element("label", {"for": lock_id})
+        lock_label.add_element("input", {"type": "checkbox", "id": lock_id, "checked": "checked"})
+        lock_label.add_text("Lock")
+
+        sliders = [("black", "0", "255", "1", "0", "0"),
+                   ("white", "0", "255", "1", "255", "255")]
+        for (channel, label) in [("red", "R"), ("green", "G"), ("blue", "B")]:
+            row = table.add_element("tr")
+            row.add_element("td").add_text(label)
+            for (setting, min_value, max_value, step, value, value_text) in sliders:
+                control_id = layer_name + "_" + channel + "_" + setting
+                row.add_element("td").add_element("input", {"type": "range", "id": control_id, "min": min_value,
+                                                            "max": max_value, "step": step, "value": value})
+                row.add_element("td").add_element("span", {"id": control_id + "_value"}).add_text(value_text)
 
     def build_filter_controls(self, overlay_container_div):
         """Build the Scene Filters panel, with a checkbox for each month."""

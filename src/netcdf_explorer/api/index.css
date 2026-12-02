@@ -70,6 +70,14 @@ input[type=number] {
     width: 50px;
 }
 
+.rgb_levels_controls td {
+    padding: 0px 4px;
+}
+
+.rgb_levels_controls input[type=range] {
+    width: 80px;
+}
+
 .discrete_legend_table {
     border-collapse: collapse;
 }

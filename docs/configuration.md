@@ -292,7 +292,15 @@ Pixels with any other value are shown in black.
 
 ### rgb
 
-A false colour image, with three variables as the red, green and blue channels.
+A false colour image, with three variables as the red, green and blue channels. In the overlay view, each of the
+R, G and B channels has Black and White sliders (0 to 255) that increase the contrast as the image is shown (and in
+the terrain view): values at or below Black are shown as black, values at or above White are shown at full
+brightness, and the values between are stretched across the full range.
+
+Auto sets Black and White from the 2nd and 98th percentiles of the scene's image, ignoring pure black (no data)
+pixels. Reset sets them back to 0 and 255. While the Lock checkbox is ticked (as it is at first), moving a
+slider moves the same slider for all three channels, and Auto uses the same points for all three, keeping the colour
+balance. The sliders work on the 8-bit image, so strong stretches can show banding.
 
 ```yaml
   REF:

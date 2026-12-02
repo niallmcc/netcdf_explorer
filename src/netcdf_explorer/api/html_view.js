@@ -244,6 +244,7 @@ class HtmlView {
         this.init_layer_groups();
         this.bind_open_buttons();
         this.bind_cmap_controls();
+        this.bind_rgb_levels_controls();
         this.bind_terrain_view_buttons();
 
         this.update_filters();
@@ -437,6 +438,152 @@ class HtmlView {
                 }
             }
         }
+    }
+
+    bind_rgb_levels_controls() {
+        // the overlay view's sliders that adjust the red, green and blue of rgb layers
+        const channels = ["red", "green", "blue"];
+        const settings = ["black", "white"];
+        const defaults = {"black": "0", "white": "255"};
+        for (let layer_idx in this.scenes.layers) {
+            let layer_name = this.scenes.layers[layer_idx].name;
+            // controls[setting][channel_index] => the slider
+            let controls = {};
+            settings.forEach((setting) => {
+                controls[setting] = channels.map(
+                    (channel) => document.getElementById(layer_name + "_" + channel + "_" + setting));
+            });
+            if (settings.some((setting) => controls[setting].some((control) => control === null))) {
+                continue;
+            }
+            let lock = document.getElementById(layer_name + "_rgb_levels_lock");
+
+            let update = () => {
+                let adjustments = [];
+                for (let i = 0; i < 3; i++) {
+                    let black = Number.parseFloat(controls.black[i].value);
+                    let white = Number.parseFloat(controls.white[i].value);
+                    this.set_slider_label(controls.black[i], black.toFixed(0));
+                    this.set_slider_label(controls.white[i], white.toFixed(0));
+                    // stretch the values from black to white over the full range
+                    let slope = 255 / (white - black);
+                    adjustments.push([slope, -slope * black / 255]);
+                }
+                this.lm.set_layer_rgb_adjustment(layer_name, adjustments);
+            };
+
+            let keep_black_below_white = (i, moved_setting) => {
+                let black = Number.parseInt(controls.black[i].value);
+                let white = Number.parseInt(controls.white[i].value);
+                if (black < white) {
+                    return;
+                }
+                if (moved_setting === "black") {
+                    controls.white[i].value = String(Math.min(black + 1, 255));
+                    controls.black[i].value = String(Math.min(black, 254));
+                } else {
+                    controls.black[i].value = String(Math.max(white - 1, 0));
+                    controls.white[i].value = String(Math.max(white, 1));
+                }
+            };
+
+            settings.forEach((setting) => {
+                controls[setting].forEach((control) => control.addEventListener("input", (evt) => {
+                    if (lock && lock.checked) {
+                        // the sliders are locked together, so moving one moves the same slider for every channel
+                        controls[setting].forEach((other) => other.value = evt.target.value);
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        keep_black_below_white(i, setting);
+                    }
+                    update();
+                }));
+            });
+
+            let reset_button = document.getElementById(layer_name + "_rgb_levels_reset");
+            if (reset_button) {
+                reset_button.addEventListener("click", () => {
+                    settings.forEach((setting) => {
+                        controls[setting].forEach((control) => control.value = defaults[setting]);
+                    });
+                    update();
+                });
+            }
+
+            let auto_button = document.getElementById(layer_name + "_rgb_levels_auto");
+            if (auto_button) {
+                auto_button.addEventListener("click", async () => {
+                    // set the black and white points from the 2nd and 98th percentiles of the scene's image,
+                    // using the same points for every channel when they are locked, to keep the colour balance
+                    let points = await this.get_rgb_percentiles(this.overlay_urls[layer_name], 2, 98,
+                                                                lock && lock.checked);
+                    if (points === null) {
+                        return;
+                    }
+                    for (let i = 0; i < 3; i++) {
+                        controls.black[i].value = String(points[i][0]);
+                        controls.white[i].value = String(points[i][1]);
+                        keep_black_below_white(i, "black");
+                    }
+                    update();
+                });
+            }
+        }
+    }
+
+    set_slider_label(control, text) {
+        let value_ele = document.getElementById(control.id + "_value");
+        if (value_ele) {
+            value_ele.innerHTML = text;
+        }
+    }
+
+    async get_rgb_percentiles(image_url, low_percentile, high_percentile, combined) {
+        // return [[low, high] for red, green and blue] for the pixel values (0-255) in an image, skipping
+        // transparent pixels and pure black ones, which have no data. If combined is true, the percentiles of all
+        // three channels together are returned for each channel.
+        let img = await new Promise((resolve) => {
+            let image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => resolve(null);
+            image.src = image_url;
+        });
+        if (img === null) {
+            return null;
+        }
+        let cnv = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
+        let ctx = cnv.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        let d = ctx.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+        let histograms = [new Array(256).fill(0), new Array(256).fill(0), new Array(256).fill(0)];
+        for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] === 0 || (d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 0)) {
+                continue;
+            }
+            for (let c = 0; c < 3; c++) {
+                histograms[c][d[i + c]] += 1;
+            }
+        }
+        if (combined) {
+            let total = histograms[0].map((count, v) => count + histograms[1][v] + histograms[2][v]);
+            histograms = [total, total, total];
+        }
+        let percentile = (histogram, p) => {
+            let n = histogram.reduce((a, b) => a + b, 0);
+            let target = n * p / 100;
+            let cumulative = 0;
+            for (let v = 0; v < 256; v++) {
+                cumulative += histogram[v];
+                if (cumulative >= target) {
+                    return v;
+                }
+            }
+            return 255;
+        };
+        if (histograms[0].every((count) => count === 0)) {
+            return null;
+        }
+        return histograms.map((h) => [percentile(h, low_percentile), percentile(h, high_percentile)]);
     }
 
     bind_terrain_view_buttons() {
@@ -1078,7 +1225,9 @@ class HtmlView {
                 continue;
             }
             let opacity = this.layer_opacities[layer_name];
-            image_urls.push([image_url,opacity]);
+            // an rgb layer's red, green and blue adjustment, if its sliders have been used
+            let rgb_adjustment = this.lm.rgb_adjustments[layer_name] || null;
+            image_urls.push([image_url,opacity,rgb_adjustment]);
         }
 
         function make_image_fetcher(url) {
@@ -1099,8 +1248,24 @@ class HtmlView {
         for(let idx=0; idx<image_urls.length; idx++) {
             let url = image_urls[idx][0]
             let opacity = image_urls[idx][1];
+            let rgb_adjustment = image_urls[idx][2];
             let p = make_image_fetcher(url);
             let img = await p;
+            if (rgb_adjustment) {
+                // adjust each pixel's red, green and blue as the overlay view's filter does (kept within 0-255)
+                let adjusted = new OffscreenCanvas(width, height);
+                let adjusted_ctx = adjusted.getContext("2d");
+                adjusted_ctx.drawImage(img, 0, 0, width, height);
+                let pixels = adjusted_ctx.getImageData(0, 0, width, height);
+                let d = pixels.data;
+                for (let i = 0; i < d.length; i += 4) {
+                    for (let c = 0; c < 3; c++) {
+                        d[i + c] = d[i + c] * rgb_adjustment[c][0] + 255 * rgb_adjustment[c][1];
+                    }
+                }
+                adjusted_ctx.putImageData(pixels, 0, 0);
+                img = adjusted;
+            }
             ctx.globalAlpha = opacity;
             ctx.drawImage(img, 0, 0, width, height);
             ctx.globalAlpha = 1.0;
