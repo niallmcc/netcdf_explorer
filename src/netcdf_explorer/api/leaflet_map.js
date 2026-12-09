@@ -10,6 +10,8 @@ class LeafletMap {
         // layer_name => [[slope, intercept] for red, green and blue], which adjust the layer's image as
         // value * slope + intercept, with values from 0 to 1
         this.rgb_adjustments = {};
+        // layer_name => the id of the SVG filter applying its rgb adjustment
+        this.rgb_filter_ids = {};
 
         this.min_lat = -1;
         this.max_lat = 1;
@@ -81,7 +83,12 @@ class LeafletMap {
     set_layer_rgb_adjustment(layer_name, adjustments) {
         // adjust the red, green and blue of a layer's image as it is shown, from [[slope, intercept], ...]
         this.rgb_adjustments[layer_name] = adjustments;
-        let filter_id = layer_name + "_rgb_levels_filter";
+        // layer names can hold characters (such as spaces or brackets) that would break the filter's CSS url(),
+        // so each filter gets an id made from a counter instead
+        if (!(layer_name in this.rgb_filter_ids)) {
+            this.rgb_filter_ids[layer_name] = "rgb_levels_filter_" + Object.keys(this.rgb_filter_ids).length;
+        }
+        let filter_id = this.rgb_filter_ids[layer_name];
         let filter = document.getElementById(filter_id);
         if (!filter) {
             const svg_ns = "http://www.w3.org/2000/svg";
@@ -115,7 +122,7 @@ class LeafletMap {
         if (layer_name in this.layers && layer_name in this.rgb_adjustments) {
             let element = this.layers[layer_name].getElement();
             if (element) {
-                element.style.filter = "url(#" + layer_name + "_rgb_levels_filter)";
+                element.style.filter = "url(#" + this.rgb_filter_ids[layer_name] + ")";
             }
         }
     }

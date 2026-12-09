@@ -97,7 +97,8 @@ def save_image_discrete(arr,path,values):
         else:
             key = int(value) if not math.isnan(value) else -1
         if key not in lookup:
-            return np.array([0,0,0,255])
+            # values not in any class are left transparent
+            return np.array([0,0,0,0])
         else:
             return np.array(lookup[key])
 

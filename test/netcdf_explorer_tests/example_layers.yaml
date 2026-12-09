@@ -1,6 +1,6 @@
 
 # specify which dimension is used to provide the case
-# all the variables referenced in the layers section must include this dimension
+# a layer whose variables don't have this dimension (such as an elevation model) is the same for every case
 
 dimensions:
   case: time
