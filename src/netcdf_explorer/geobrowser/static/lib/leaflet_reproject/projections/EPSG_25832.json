@@ -1,0 +1,7 @@
+{
+  "code": "EPSG:25832",
+  "name": "ETRS89 / UTM zone 32N (Germany)",
+  "group": "National grids",
+  "proj4": "+proj=utm +zone=32 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs",
+  "areaOfUse": [5.5, 47, 15.5, 55.2]
+}

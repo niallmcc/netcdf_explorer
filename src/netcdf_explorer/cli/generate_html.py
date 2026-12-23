@@ -75,7 +75,8 @@ def main():
     try:
         g = HTMLGenerator(config, input_path, output_folder, title=args.title, add_download_link=args.download_data,
                           filter_controls=args.filter_controls, sample_count=args.sample_count,
-                          sample_cases=args.sample_cases)
+                          sample_cases=args.sample_cases,
+                          config_folder=os.path.dirname(os.path.abspath(args.config_path)))
         g.run()
     except ConfigError as ex:
         logger.error(f"Error in config file {args.config_path}: {ex}")

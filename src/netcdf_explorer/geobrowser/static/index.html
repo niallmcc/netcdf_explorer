@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Geobrowser</title>
+    <link rel="stylesheet" href="lib/leaflet.v1.9.4/leaflet.css"/>
+    <script src="lib/leaflet.v1.9.4/leaflet.js"></script>
+    <script src="lib/proj4js.v2.9.0/proj4.js"></script>
+    <script src="lib/proj4leaflet.v1.0.2/proj4leaflet.min.js"></script>
+    <script src="lib/leaflet_reproject/reproject_tile_layer.js"></script>
+    <link rel="stylesheet" href="index.css"/>
+    <script src="geobrowser.js"></script>
+    <script src="index.js"></script>
+</head>
+<body>
+    <div id="container">
+        <div id="controls">
+            <span>Search for feature:</span>
+            <input type="text" id="feature_name">
+            <input type="button" value="Search" id="feature_search">
+            <input type="button" value="Reset" id="reset_search">
+            <!-- the plot layer and time range menus are filled from the plots listed in data/index.json -->
+            <select id="base_layer"></select>
+            <select id="select_time_range"></select>
+            <input type="button" value="Next" id="next_time_range">
+            <label for="show_labels">Show Labels</label>
+            <input type="checkbox" value="Show Labels" id="show_labels">
+            <label for="show_boxes">Show Boxes</label>
+            <input type="checkbox" value="Show Boxes" id="show_boxes" checked>
+            <label for="show_outlines">Show Outlines</label>
+            <input type="checkbox" value="Show Outlines" id="show_outlines" checked>
+            <label for="projection">Projection</label>
+            <select id="projection"></select>
+        </div>
+
+        <div id="map"></div>
+    </div>
+
+</body>
+</html>

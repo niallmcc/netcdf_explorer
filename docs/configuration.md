@@ -4,7 +4,7 @@
 how the input netCDF4 file is laid out and which layers, timeseries and other views to build from it.
 
 A complete, commented example is [example_layers.yaml](../test/netcdf_explorer_tests/example_layers.yaml).
-It builds a page from the test dataset [greenland.nc](../test/netcdf_explorer_tests/greenland.nc).
+It builds a page from the test dataset [greenland1.nc](../test/netcdf_explorer_tests/greenland1.nc).
 
 ## Contents
 
@@ -24,8 +24,10 @@ It builds a page from the test dataset [greenland.nc](../test/netcdf_explorer_te
   - [wms](#wms)
   - [layer_group](#layer_group)
   - [static_image](#static_image)
+  - [geojson](#geojson)
   - [Colours](#colours)
 - [timeseries](#timeseries)
+- [composite_view](#composite_view)
 - [terrain_view](#terrain_view)
 - [Errors and warnings](#errors-and-warnings)
 
@@ -33,6 +35,8 @@ It builds a page from the test dataset [greenland.nc](../test/netcdf_explorer_te
 
 The input data is split into *cases*, usually one per time step, along a case dimension. Each case is shown as a
 row in the page's grid view and as one scene in its overlay view, a map on which the layers are stacked.
+A [composite view](#composite_view) can also be added, which combines the cases in each month or year into one image
+for chosen layers.
 
 A configuration file has these top-level sections. Only `dimensions` and `coordinates` are always needed:
 
@@ -45,6 +49,7 @@ crs:            # optional: the projection of the x and y coordinates
 derive_bands:   # optional: new variables computed from expressions
 layers:         # the images to show for each case
 timeseries:     # optional: charts of values over time
+composite_view: # optional: layers combined over each month or year
 terrain_view:   # optional: a 3D view draped over an elevation model
 ```
 
@@ -79,7 +84,7 @@ coordinates:
 |---|---|
 | `x` | The variable holding the x coordinate of each column, for example longitude. |
 | `y` | The variable holding the y coordinate of each row, for example latitude. |
-| `time` | The variable holding each case's date and time. It is needed for timeseries, and for the dates the page shows and lets you pick. |
+| `time` | The variable holding each case's date and time. It is needed for timeseries and the [composite view](#composite_view), and for the dates the page shows and lets you pick. |
 
 The x and y coordinates must be 1-dimensional and evenly spaced. A 2-dimensional coordinate is accepted if every
 row (or every column) is the same, since it can then be reduced to one dimension.
@@ -98,7 +103,7 @@ image:
 
 | Setting | Description |
 |---|---|
-| `grid-width` | The width, in pixels, of each image in the grid view. The height is set to keep the data's aspect ratio. Without this setting, images are shown at the data's own width. |
+| `grid-width` | The width, in pixels, of each image in the grid view (and the composite view). The height is set to keep the data's aspect ratio. Without this setting, images are shown at the data's own width. |
 
 ## info
 
@@ -124,7 +129,8 @@ A template that fails is left out for that case, with a warning.
 ## crs
 
 The coordinate reference system of the x and y coordinates, in any form pyproj accepts, for example `EPSG:3413`.
-It is only used to work out `lon` and `lat` for the [`info`](#info) templates.
+It is used to work out `lon` and `lat` for the [`info`](#info) templates, and to project the features of
+[`geojson`](#geojson) layers from longitude and latitude into the x and y coordinates.
 
 ```yaml
 crs: "EPSG:3413"
@@ -176,6 +182,7 @@ shows:
 | [`wms`](#wms) | A background map fetched from a WMS server. |
 | [`layer_group`](#layer_group) | Several layers, one shown at a time, with a selector to choose which. |
 | [`static_image`](#static_image) | An image file, the same for every case. |
+| [`geojson`](#geojson) | Points, lines and polygons from GeoJSON files, drawn over other layers. |
 
 Layers are shown in the order they are listed. In the grid view, each layer is a column. In the overlay view,
 layers listed first are drawn on top.
@@ -186,7 +193,7 @@ layers listed first are drawn on top.
 |---|---|---|
 | `type` | (required) | One of the types above. |
 | `label` | the layer's name | The name shown on the page. |
-| `grid_view` | `true` | Set to `false` to leave the layer out of the grid view. |
+| `grid_view` | `true` | Set to `false` to leave the layer out of the grid view. A `geojson` layer has no column of its own; see its `grid_overlay_layers` setting. |
 | `overlay_view` | `true` | Set to `false` to leave the layer out of the overlay view. |
 | `selectors` | none | Picks one position along any other dimension the variable has, as `{dimension: index}`. For example, `{depth: 0}` uses the first depth. |
 | `dimensions` | the top-level `x` and `y` | The layer's own `x` and `y` dimensions. |
@@ -404,6 +411,51 @@ An existing image file, shown the same for every case and stretched over the map
 |---|---|
 | `image_path` | (required) The path of the image file, relative to the folder `generate_html` is run from. |
 
+### geojson
+
+Points, lines and polygons read from one or more [GeoJSON](https://geojson.org/) files, all drawn in one style.
+The page draws them as vectors over the overlay view, so they stay sharp as you zoom in. They are the same for
+every case, and are placed using each case's map area. In the grid view they have no column of their own, but can
+be drawn over the images of other layers.
+
+```yaml
+  Boundaries:
+    label: Study area
+    type: geojson
+    files:
+      - boundaries/study_area.geojson
+      - boundaries/transects.geojson
+    stroke_colour: red
+    stroke_width: 3
+    fill_colour: yellow
+    fill_opacity: 0.3
+    grid_overlay_layers: [ST, REF]
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `files` | (required) | A GeoJSON file path, or a list of them, relative to the folder holding the configuration file. Each file can hold a FeatureCollection, a Feature or a geometry. A path can use wildcards to name several files: `*` matches any characters within a name, `?` one character, `[...]` one of the characters listed, and `**` any number of folders. For example, `outlines/*.geojson` or `outlines/**/*.geojson`. The files matched are read in name order. |
+| `stroke_colour` | `black` | The colour of lines and outlines: a name, `#RRGGBB` or `none`. See [Colours](#colours). |
+| `stroke_width` | `2` | The width of lines and outlines, in screen pixels. |
+| `stroke_opacity` | `1` | The opacity of lines and outlines, from 0 to 1. |
+| `fill_colour` | `none` | The colour inside polygons and point markers: a name, `#RRGGBB` or `none` for no fill. Lines are never filled. |
+| `fill_opacity` | `0.2` | The opacity of the fill, from 0 to 1. |
+| `point_radius` | `4` | The radius of the circle drawn for each point, in screen pixels. |
+| `grid_overlay_layers` | none | A layer name, or a list of them, whose images the features are drawn over in the grid view. A [layer group](#layer_group)'s name covers every layer in the group, and a layer in a group can also be named on its own, for example `ST_fine`. |
+
+GeoJSON coordinates are longitude and latitude. If [`crs`](#crs) is set, the features are projected into that
+CRS. Otherwise they are used as they are, so the x and y coordinates must be longitude and latitude too.
+
+To draw files in different styles, put them in separate `geojson` layers. The layer's opacity slider scales its
+stroke and fill opacity.
+
+In the grid view, the features are drawn at the size of the grid images, with the same stroke width and point
+radius in pixels as in the overlay view. The layers named in `grid_overlay_layers` must be in the grid view and
+drawn from images, so not other `geojson` layers.
+
+A `geojson` layer cannot set `grid_view` or be in a [layer group](#layer_group), and it is not included in the
+[terrain view](#terrain_view).
+
 ### Colours
 
 Where a setting takes a colour name, these names can be used:
@@ -411,7 +463,7 @@ Where a setting takes a colour name, these names can be used:
 violet, magenta, purple, indigo, pink, crimson, darkred, red, darkorange, orange, yellow, lightyellow, gold,
 brown, lightgreen, green, darkgreen, cyan, lightblue, blue, darkblue, white, lightgray, darkgray, gray, black.
 
-A `discrete` layer also accepts `#RRGGBB` colours.
+`discrete` and `geojson` layers also accept `#RRGGBB` colours.
 
 ## timeseries
 
@@ -441,6 +493,75 @@ file or from [`derive_bands`](#derive_bands).
 **Without masks**, each variable must already hold one value per case, for example a variable whose only
 dimension is the case dimension.
 
+## composite_view
+
+Adds a composite view, opened with the grid view's "Open Composite View" button. For each layer it names, the
+cases in each period are combined into one image by applying a function to each pixel. For example, the mean
+surface temperature and the maximum reflectance of each month and each year, using only the cases where each pixel
+is clear of cloud:
+
+```yaml
+derive_bands:
+  CLEAR: QA_PIXEL & 30 == 0
+
+composite_view:
+  periods: [monthly, annual]
+  layers:
+    FEATURES:
+      overlay_layers: [ST_fine, REF]
+    ST_fine:
+      filter: CLEAR
+    REF:
+      filter: CLEAR
+      function: max
+    OSM:
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `periods` | `[monthly, annual]` | The periods to combine cases over, each shown as its own table. `monthly` gives one image for each month of each year that has cases (for example March 2014), `annual` one image for each year. |
+| `layers` | (required) | The layers to show, each with its own settings (below). They are shown in the order listed. |
+
+Each layer named under `layers` is a `single`, `rgb`, `wms` or `geojson` layer from the [layers](#layers) section,
+or a layer in a [layer group](#layer_group) (such as `ST_fine`). It keeps its place in the grid and overlay views.
+At least one of them must be a `single`, `rgb` or `wms` layer.
+
+A `single` or `rgb` layer is shown as a column of composites. Its settings are:
+
+| Setting | Default | Description |
+|---|---|---|
+| `filter` | none | A variable, or a band from [`derive_bands`](#derive_bands), that is true (non-zero) where a pixel should be used. In each case, the pixels where it is false are left out. |
+| `function` | `mean` | `min`, `max` or `mean`, applied to each pixel's values over the period's cases. |
+
+A `wms` layer is shown as a column holding its map, for reference. It isn't combined over the cases, and has no
+settings. If its map area changes from case to case, each row shows the map of the period's first case.
+
+A `geojson` layer has no column of its own. Its features are drawn over the images in other columns, in its own
+style. Its setting is:
+
+| Setting | Default | Description |
+|---|---|---|
+| `overlay_layers` | every column | The `single`, `rgb` and `wms` layers in the composite view to draw over, as a name or a list of names. |
+
+When several `geojson` layers are drawn over a column, those listed first are drawn on top. Its
+`grid_overlay_layers` setting only applies to the grid view.
+
+A layer with no settings can be listed as `REF:` or `REF: {}`.
+
+Missing values are skipped, and a pixel with no values left in a period is transparent. An `rgb` layer combines
+each of its three variables separately, then sets its value range (including any percentiles) from the composite.
+The layer's other settings, such as `min_value`, `max_value`, `cmap` and `selectors`, work as usual.
+
+Each table has a row for each period, with the number of cases in it. When more than one period is given, a
+drop-down list in the composite view chooses which period's table is shown, starting with the first one listed.
+
+The output also gets a `composites.json` file describing the composites, which
+[`generate_geobrowser_html`](../README.md#generate_geobrowser_html) reads to show them on a map alongside other
+areas.
+
+The composite view needs the [`time` coordinate](#coordinates). If a layer, or its filter variable, is missing
+from the input file, it is left out of the composite view with a warning.
+
 ## terrain_view
 
 Adds a 3D view to the overlay view. The layers that are currently shown are draped over an elevation model and can
@@ -462,19 +583,29 @@ terrain_view:
 `generate_html` checks the configuration before it writes anything.
 
 **Mistakes in the configuration stop it with an error** that names the setting. For example:
-- an unknown layer type, colour map, or `mask` colour name
+- an unknown layer type, colour map, or `mask` or `geojson` colour
 - a missing required setting
 - a layer group with no layers, or one nested inside another
 - a layer that sets its own case dimension or time coordinate
+- a `geojson` file that cannot be read or doesn't hold GeoJSON, a `files` wildcard that matches no files, or a
+  `geojson` layer that sets `grid_view` or is in a layer group
+- a `geojson` layer whose `grid_overlay_layers` names a layer that doesn't exist, isn't in the grid view, or is
+  another `geojson` layer
 - an invalid expression in `derive_bands`
 - an unknown timeseries `type` or aggregation (such as `ST:sum`), or a `seasonal` timeseries without exactly
   one variable
 - a timeseries mask that is neither an input variable nor a derived band
 - a `terrain_view` layer that doesn't exist or has no `data` setting
+- a `composite_view` without the time coordinate, with an unknown period, function or other setting, naming a
+  layer that doesn't exist, is a layer group, or isn't a `single`, `rgb`, `wms` or `geojson` layer, or with no
+  `single`, `rgb` or `wms` layer
+- a `composite_view` `geojson` layer whose `overlay_layers` names a layer that isn't a `single`, `rgb` or `wms`
+  layer in the composite view
 
 **Data missing from the input file is skipped with a warning**, so the same configuration can be used with files
 that don't all have the same variables:
-- a layer whose variable is missing is left out
+- a layer whose variable is missing is left out, and so is a `composite_view` layer whose filter variable is
+  missing
 - a timeseries variable that is missing is left out of its chart, and a timeseries with no variables left is
   left out
 - if the `terrain_view` layer is left out, so is the terrain view

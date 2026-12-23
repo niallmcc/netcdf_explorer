@@ -1,0 +1,17 @@
+{
+  "code": "EPSG:27700",
+  "name": "British National Grid",
+  "group": "National grids",
+  "proj4": "+proj=tmerc +lat_0=49 +lon_0=-2 +k=0.9996012717 +x_0=400000 +y_0=-100000 +ellps=airy +towgs84=446.448,-125.157,542.06,0.15,0.247,0.842,-20.489 +units=m +no_defs",
+  "areaOfUse": [-9.01, 49.75, 2.01, 61.01],
+  "comment": "Ordnance Survey ZXY tile grid, extended with three finer levels",
+  "extent": [-238375, 0, 900000, 1376256],
+  "grid": {
+    "origin": [-238375, 1376256],
+    "resolutions": [896, 448, 224, 112, 56, 28, 14, 7, 3.5, 1.75, 0.875, 0.4375, 0.21875]
+  },
+  "view": {
+    "center": [54.5, -2.5],
+    "zoom": 1
+  }
+}

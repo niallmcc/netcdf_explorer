@@ -1,0 +1,7 @@
+{
+  "code": "ESRI:102025",
+  "name": "Asia North Albers equal area",
+  "group": "Continental",
+  "proj4": "+proj=aea +lat_0=30 +lon_0=95 +lat_1=15 +lat_2=65 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs",
+  "areaOfUse": [40, 0, 180, 80]
+}

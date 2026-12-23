@@ -1,0 +1,12 @@
+{
+  "code": "EPSG:3832",
+  "name": "Pacific-centred Mercator",
+  "group": "Global",
+  "proj4": "+proj=merc +lon_0=150 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs",
+  "areaOfUse": [-30, -85, 330, 85],
+  "extent": [-20037508.34, -20037508.34, 20037508.34, 20037508.34],
+  "view": {
+    "center": [0, 180],
+    "zoom": 1
+  }
+}

@@ -36,6 +36,7 @@ Homepage = "https://github.com/niallmcc/netcdf_explorer"
 
 [project.scripts]
 generate_html = "netcdf_explorer.cli.generate_html:main"
+generate_geobrowser_html = "netcdf_explorer.cli.generate_geobrowser_html:main"
 bigplot = "netcdf_explorer.cli.bigplot:main"
 thumbnail = "netcdf_explorer.cli.thumbnail:main"
 
