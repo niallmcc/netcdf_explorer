@@ -1,0 +1,7 @@
+{
+  "code": "EPSG:3577",
+  "name": "Australian Albers (GDA94)",
+  "group": "Continental",
+  "proj4": "+proj=aea +lat_0=0 +lon_0=132 +lat_1=-18 +lat_2=-36 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs",
+  "areaOfUse": [93.41, -60.55, 173.34, -8.47]
+}

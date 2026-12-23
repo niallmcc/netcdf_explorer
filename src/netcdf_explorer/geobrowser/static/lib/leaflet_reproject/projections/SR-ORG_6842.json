@@ -1,0 +1,7 @@
+{
+  "code": "SR-ORG:6842",
+  "name": "MODIS sinusoidal",
+  "group": "Global",
+  "proj4": "+proj=sinu +lon_0=0 +x_0=0 +y_0=0 +R=6371007.181 +units=m +no_defs",
+  "areaOfUse": [-180, -90, 180, 90]
+}

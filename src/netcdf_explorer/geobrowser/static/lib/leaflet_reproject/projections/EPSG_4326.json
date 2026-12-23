@@ -1,0 +1,8 @@
+{
+  "code": "EPSG:4326",
+  "name": "WGS 84 latitude/longitude (plate carrée)",
+  "group": "Global",
+  "proj4": "+proj=longlat +datum=WGS84 +no_defs",
+  "areaOfUse": [-180, -90, 180, 90],
+  "extent": [-180, -90, 180, 90]
+}

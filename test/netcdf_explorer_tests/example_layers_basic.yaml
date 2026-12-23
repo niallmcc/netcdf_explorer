@@ -1,0 +1,55 @@
+
+# specify which dimension is used to provide the case
+# a layer whose variables don't have this dimension (such as an elevation model) is the same for every case
+
+dimensions:
+  case: time
+  x: ni
+  y: nj
+
+# specify the names of the coordinates used in the time, x and y dimensions
+# note that all these coordinates must be 1-dimensional
+# the x- and y-coordinates must define a regular grid
+
+coordinates:
+  x: lon
+  y: lat
+  time: time
+
+image:
+  grid-width: 400
+
+info:
+  Date: "${str(data[\"time\"].data)[0:19]}"
+
+# specify the layers (see example_layers.yaml with all layer types)
+layers:
+# layer objects all have a type and label attribute
+# the label is a meaningful description of the layer, used in the html output
+# this basic example includes two layer types:
+#     type=single: layer represents a variable containing a continuous quantity
+#     type=rgb: layer represents a colour depiction of three variables
+#
+
+  ST:
+    label: Surface Temperature
+    type: single
+    band: ST # use the ST variable in the input dataset
+    min_value: 270 # specify the range of values to be depicted
+    max_value: 300
+    cmap: rainbow  # specify a colour map, known to matplotlib (see https://matplotlib.org/stable/users/explain/colors/colormaps.html)
+    data:
+      label: "B10_ST: {value} K"
+      fixed: 2
+
+  REF:
+    label: Reflectance
+    type: rgb
+    red_band: B4      # variable to use to provide red intensity
+    green_band: B3    # variable to use to provide green intensity
+    blue_band: B2     # variable to use to provide blue intensity
+    red_gamma: 0.5      # gamma correction - boost reds (smaller values increase boost)
+    green_gamma: 0.5    # gamma correction - boost greens (smaller values increase boost)
+    blue_gamma: 0.5     # gamma correction - boost blues (smaller values increase boost)
+
+

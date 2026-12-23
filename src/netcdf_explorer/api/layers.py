@@ -20,20 +20,80 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+import glob
+import json
 import math
+import numbers
 import os
 import shutil
+import warnings
 import requests
 
 from PIL import Image
 from matplotlib import cm
 import numpy as np
+import pyproj
 import xarray as xr
 
 from .data_encoder import DataEncoder
 
 from .colours import colours_to_rgb, ColoursToRGB
 from .config_error import ConfigError, require
+
+# the periods and aggregation functions a composite can use
+COMPOSITE_PERIODS = ("monthly", "annual")
+COMPOSITE_FUNCTIONS = {"min": np.nanmin, "max": np.nanmax, "mean": np.nanmean}
+
+
+def get_period_key(period, timestamp):
+    """Return the period a case's timestamp (YYYY-MM-DDTHH:MM:SS) falls in: YYYY-MM for monthly, YYYY for annual."""
+    return timestamp[:7] if period == "monthly" else timestamp[:4]
+
+
+class CompositeColumn:
+    """A column of the composite view, with an image for each period (each month of each year, or each year).
+
+    For a single or rgb layer, the period's cases are combined into one image, using an aggregation function
+    applied to each pixel, optionally using only the pixels where a filter variable is true. A wms layer has no
+    function, and shows the map of the period's first case.
+    """
+
+    def __init__(self, layer, function=None, filter_variable=None):
+        self.layer = layer
+        self.function = function
+        self.filter_variable = filter_variable
+
+    def check(self, ds):
+        """Return an error message if the filter variable is not in ds or has other dimensions."""
+        if self.filter_variable:
+            return self.layer.check_band(ds, self.filter_variable)
+        return None
+
+    def build(self, datasets, path):
+        """Write the composite image of the cases in datasets."""
+        self.layer.build_composite(datasets, path, self.function, self.filter_variable)
+
+    def describe(self):
+        """Return a short description, for example "mean, where CLEAR", or None for a layer with no function."""
+        if self.function is None:
+            return None
+        description = self.function
+        if self.filter_variable:
+            description += f", where {self.filter_variable}"
+        return description
+
+
+def aggregate_cases(arrays, function):
+    """Combine a list of 2D arrays, one per case, into one using an aggregation function on each pixel.
+
+    NaN values are skipped, and a pixel that is NaN in every case is NaN in the result.
+    """
+    stack = np.stack(arrays)
+    with warnings.catch_warnings():
+        # all-NaN pixels warn, then give NaN, which is what is wanted
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        return COMPOSITE_FUNCTIONS[function](stack, axis=0)
+
 
 def save_image(arr,vmin,vmax,path,cmap_name="coolwarm"):
     if not hasattr(cm,cmap_name):
@@ -43,7 +103,10 @@ def save_image(arr,vmin,vmax,path,cmap_name="coolwarm"):
     im.save(path)
 
 def save_image_falsecolour(data_red, data_green, data_blue, path, min_value=None, max_value=None, low_percentile=None,
-                           high_percentile=None, red_gamma=0.5, green_gamma=0.5, blue_gamma=0.5):
+                           high_percentile=None, red_gamma=0.5, green_gamma=0.5, blue_gamma=0.5,
+                           missing_transparent=False):
+    """Save a false colour image. Missing (NaN) values are black, or if missing_transparent is True, pixels
+    missing in any channel are transparent."""
     alist = []
 
     combined = np.concatenate((data_red,data_green,data_blue))
@@ -68,6 +131,9 @@ def save_image_falsecolour(data_red, data_green, data_blue, path, min_value=None
         v = v * 255
         v = np.where(np.isnan(v),0, v)
         alist.append(v.astype(np.uint8))
+    if missing_transparent:
+        missing = np.isnan(data_red) | np.isnan(data_green) | np.isnan(data_blue)
+        alist.append(np.where(missing, 0, 255).astype(np.uint8))
     arr = np.stack(alist,axis=-1)
     im = Image.fromarray(arr)
     im.save(path)
@@ -97,7 +163,8 @@ def save_image_discrete(arr,path,values):
         else:
             key = int(value) if not math.isnan(value) else -1
         if key not in lookup:
-            return np.array([0,0,0,255])
+            # values not in any class are left transparent
+            return np.array([0,0,0,0])
         else:
             return np.array(lookup[key])
 
@@ -142,6 +209,10 @@ class LayerCommon:
 
     def save_data(self):
         return False
+
+    def has_image(self):
+        """Return True if the layer is drawn from image files, or False if the page draws it some other way."""
+        return True
 
     def get_sublayers(self):
         return None
@@ -223,6 +294,41 @@ class LayerBase(LayerCommon):
         if float(yc.data[0]) < float(yc.data[-1]):
             self.flipud = True
 
+    def get_composite_data(self, datasets, band_name, function, filter_variable):
+        """Return the composite of a variable over the cases in datasets, as a 2D array.
+
+        Pixels where the filter variable (if any) is false (or missing) in a case are left out of that case.
+        """
+        arrays = []
+        for ds in datasets:
+            arr = self.get_data(ds[band_name]).astype(float)
+            if filter_variable:
+                keep = self.get_data(ds[filter_variable], skip_missing_selectors=True)
+                if np.issubdtype(keep.dtype, np.floating):
+                    keep = np.where(np.isnan(keep), 0, keep)
+                arr = np.where(keep != 0, arr, np.nan)
+            arrays.append(arr)
+        return aggregate_cases(arrays, function)
+
+    def coordinates_vary_by_case(self, ds):
+        """Return True if the layer's x or y coordinates, and so its map area, change from case to case."""
+        return bool(self.case_dimension) and (self.case_dimension in ds[self.x_coordinate].dims
+                                              or self.case_dimension in ds[self.y_coordinate].dims)
+
+    def get_bounds(self, ds):
+        """Return ((x_min, y_min), (x_max, y_max)), the map area the layer covers, out to the outer pixel edges."""
+        xc = self.get_coords(ds, self.x_coordinate)
+        yc = self.get_coords(ds, self.y_coordinate)
+
+        spacing_x = abs(float(xc[0]) - float(xc[1]))
+        spacing_y = abs(float(yc[0]) - float(yc[1]))
+
+        x_min = float(xc.min()) - spacing_x/2
+        x_max = float(xc.max()) + spacing_x/2
+        y_min = float(yc.min()) - spacing_y/2
+        y_max = float(yc.max()) + spacing_y/2
+        return ((x_min,y_min),(x_max,y_max))
+
     def check_band(self, ds, band_name):
         """Return an error message if band_name is not in ds, otherwise record whether it varies from case to case."""
         if band_name not in ds:
@@ -239,9 +345,17 @@ class LayerBase(LayerCommon):
             self.set_case_wise(True)
         return None
 
-    def get_data(self, da):
-        if self.selectors:
-            da = da.isel(**self.selectors)
+    def get_data(self, da, skip_missing_selectors=False):
+        """Return a variable's data as a 2D array, the right way up for its image.
+
+        If skip_missing_selectors is True, selectors for dimensions the variable does not have are ignored, for
+        a variable that is used alongside the layer's own, such as a composite's filter variable.
+        """
+        selectors = self.selectors
+        if skip_missing_selectors:
+            selectors = {dim: index for (dim, index) in selectors.items() if dim in da.dims}
+        if selectors:
+            da = da.isel(**selectors)
         da = da.squeeze()
         ndims = len(da.dims)
 
@@ -298,6 +412,7 @@ class LayerRGB(LayerBase):
             err = self.check_band(ds, variable)
             if err:
                 return err
+        return None
 
     def build(self,ds,path):
         red = self.get_data(ds[self.red_variable])
@@ -307,6 +422,17 @@ class LayerRGB(LayerBase):
                                green_gamma=self.green_gamma, blue_gamma=self.blue_gamma,
                                min_value=self.min_value, max_value=self.max_value,
                                low_percentile=self.low_percentile, high_percentile=self.high_percentile)
+
+    def build_composite(self, datasets, path, function, filter_variable):
+        """Write the composite image of the cases in datasets, combining each channel separately."""
+        (red, green, blue) = [self.get_composite_data(datasets, variable, function, filter_variable)
+                              for variable in (self.red_variable, self.green_variable, self.blue_variable)]
+        # pixels with no values in the period are transparent, as they are for a single layer's composite
+        save_image_falsecolour(red, green, blue, path, red_gamma=self.red_gamma,
+                               green_gamma=self.green_gamma, blue_gamma=self.blue_gamma,
+                               min_value=self.min_value, max_value=self.max_value,
+                               low_percentile=self.low_percentile, high_percentile=self.high_percentile,
+                               missing_transparent=True)
 
 
 class LayerSingleBand(LayerBase):
@@ -330,6 +456,11 @@ class LayerSingleBand(LayerBase):
 
     def build(self,ds,path):
         save_image(self.get_data(ds[self.band_name]), self.vmin, self.vmax, path, self.cmap_name)
+
+    def build_composite(self, datasets, path, function, filter_variable):
+        """Write the composite image of the cases in datasets. Pixels with no values are transparent."""
+        save_image(self.get_composite_data(datasets, self.band_name, function, filter_variable),
+                   self.vmin, self.vmax, path, self.cmap_name)
 
     def has_legend(self):
         return True
@@ -362,26 +493,10 @@ class LayerWMS(LayerBase):
         err = super().check(ds)
         if err:
             return err
-        # the map area changes from case to case if the coordinates do
-        if self.case_dimension and (self.case_dimension in ds[self.x_coordinate].dims
-                                    or self.case_dimension in ds[self.y_coordinate].dims):
-            self.set_case_wise(True)
+        self.set_case_wise(self.coordinates_vary_by_case(ds))
 
     def has_legend(self):
         return False
-
-    def get_bounds(self,ds):
-        xc = self.get_coords(ds, self.x_coordinate)
-        yc = self.get_coords(ds, self.y_coordinate)
-
-        spacing_x = abs(float(xc[0]) - float(xc[1]))
-        spacing_y = abs(float(yc[0]) - float(yc[1]))
-
-        x_min = float(xc.min()) - spacing_x/2
-        x_max = float(xc.max()) + spacing_x/2
-        y_min = float(yc.min()) - spacing_y/2
-        y_max = float(yc.max()) + spacing_y/2
-        return ((x_min,y_min),(x_max,y_max))
 
     def build(self,ds,path):
         if os.path.exists(path):
@@ -409,6 +524,11 @@ class LayerWMS(LayerBase):
                 self.cache[url] = path
             else:
                 self.failed.add(url)
+
+    def build_composite(self, datasets, path, function, filter_variable):
+        """Write the map of the first case in datasets: a WMS image is not combined over the cases, but its map
+        area is the same for every case in a composite."""
+        self.build(datasets[0], path)
 
 class LayerMask(LayerBase):
 
@@ -495,6 +615,179 @@ class LayerStaticImage(LayerBase):
     def build(self,ds,path):
         shutil.copyfile(self.image_path, path)
 
+# the GeoJSON geometry types, other than GeometryCollection
+GEOJSON_GEOMETRY_TYPES = ("Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon")
+
+
+def read_geojson_features(layer_name, path):
+    """Read a GeoJSON file, returning its features as a list of GeoJSON Feature objects.
+
+    The file can hold a FeatureCollection, a single Feature or a bare geometry.
+
+    Raises:
+        ConfigError: if the file cannot be read or does not hold GeoJSON
+    """
+    try:
+        with open(path) as f:
+            content = json.load(f)
+    except OSError as ex:
+        raise ConfigError(f"layer '{layer_name}' cannot read GeoJSON file '{path}': {ex.strerror}") from ex
+    except ValueError as ex:
+        raise ConfigError(f"layer '{layer_name}' GeoJSON file '{path}' is not valid JSON: {ex}") from ex
+
+    content_type = content.get("type") if isinstance(content, dict) else None
+    if content_type == "FeatureCollection" and isinstance(content.get("features"), list):
+        return content["features"]
+    if content_type == "Feature":
+        return [content]
+    if content_type in GEOJSON_GEOMETRY_TYPES or content_type == "GeometryCollection":
+        return [{"type": "Feature", "geometry": content, "properties": {}}]
+    raise ConfigError(f"layer '{layer_name}' file '{path}' is not GeoJSON, it should hold a FeatureCollection, "
+                      f"a Feature or a geometry")
+
+
+def transform_geometry(geometry, transform_position):
+    """Return a copy of a GeoJSON geometry with transform_position applied to each [x, y, ...] position."""
+    if geometry is None:
+        return None
+
+    def transform_coordinates(coordinates):
+        if len(coordinates) > 0 and isinstance(coordinates[0], numbers.Number):
+            return transform_position(coordinates)
+        return [transform_coordinates(c) for c in coordinates]
+
+    transformed = dict(geometry)
+    if geometry.get("type") == "GeometryCollection":
+        transformed["geometries"] = [transform_geometry(g, transform_position) for g in geometry["geometries"]]
+    else:
+        transformed["coordinates"] = transform_coordinates(geometry["coordinates"])
+    return transformed
+
+
+def geojson_to_svg(features, bounds, width, height, style):
+    """Return an SVG document drawing GeoJSON features over a map area, width by height pixels.
+
+    The features' coordinates are in the map's x and y coordinates, and bounds is ((x_min, y_min), (x_max, y_max)),
+    the area the image covers. The style holds the settings of a geojson layer, with colours as #RRGGBB or None.
+    Stroke widths and point radii are in pixels of the image. Features outside the area are clipped.
+    """
+    ((x_min, y_min), (x_max, y_max)) = bounds
+
+    def to_pixels(position):
+        px = (position[0] - x_min) / (x_max - x_min) * width
+        py = (y_max - position[1]) / (y_max - y_min) * height
+        return f"{px:.2f} {py:.2f}"
+
+    def path_data(lines, closed):
+        return " ".join("M" + " L".join(to_pixels(p) for p in line) + (" Z" if closed else "")
+                        for line in lines if len(line) > 0)
+
+    stroke = style["stroke_colour"] if style["stroke_colour"] is not None and style["stroke_width"] > 0 else "none"
+    stroke_attrs = (f'stroke="{stroke}" stroke-width="{style["stroke_width"]}" '
+                    f'stroke-opacity="{style["stroke_opacity"]}" stroke-linejoin="round" stroke-linecap="round"')
+    fill = style["fill_colour"] if style["fill_colour"] is not None else "none"
+    fill_attrs = f'fill="{fill}" fill-opacity="{style["fill_opacity"]}"'
+
+    elements = []
+
+    def add_geometry(geometry):
+        if geometry is None:
+            return
+        geometry_type = geometry.get("type")
+        coordinates = geometry.get("coordinates")
+        if geometry_type == "GeometryCollection":
+            for member in geometry.get("geometries", []):
+                add_geometry(member)
+        elif geometry_type in ("Point", "MultiPoint"):
+            for position in ([coordinates] if geometry_type == "Point" else coordinates):
+                (cx, cy) = to_pixels(position).split(" ")
+                elements.append(f'<circle cx="{cx}" cy="{cy}" r="{style["point_radius"]}" '
+                                f'{stroke_attrs} {fill_attrs}/>')
+        elif geometry_type in ("LineString", "MultiLineString"):
+            lines = [coordinates] if geometry_type == "LineString" else coordinates
+            # lines are never filled
+            elements.append(f'<path d="{path_data(lines, False)}" {stroke_attrs} fill="none"/>')
+        elif geometry_type in ("Polygon", "MultiPolygon"):
+            polygons = [coordinates] if geometry_type == "Polygon" else coordinates
+            rings = [ring for polygon in polygons for ring in polygon]
+            # evenodd leaves holes (inner rings) unfilled
+            elements.append(f'<path d="{path_data(rings, True)}" fill-rule="evenodd" {stroke_attrs} {fill_attrs}/>')
+
+    for feature in features:
+        add_geometry(feature.get("geometry"))
+
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'viewBox="0 0 {width} {height}">\n' + "\n".join(elements) + "\n</svg>\n")
+
+
+class LayerGeoJSON(LayerBase):
+    """Features read from one or more GeoJSON files, which the page draws as vectors in the overlay view.
+
+    The features are projected from longitude and latitude into the data's x and y coordinates when the layer
+    is created, and written to a single GeoJSON file by build. The page places them using each case's map area.
+    """
+
+    def __init__(self, layer, converter, layer_name, layer_label, files, style, grid_overlay_layers):
+        super().__init__(layer, converter, layer_name, layer_label)
+        # the names of the layers this layer is drawn over in the grid view
+        self.grid_overlay_layers = grid_overlay_layers
+        # relative paths are read from the folder holding the configuration file. A path with wildcards (* ? [...],
+        # or ** for any number of folders) stands for the files it matches, in name order
+        self.files = []
+        for path in files:
+            full_path = os.path.join(converter.config_folder, path)
+            if any(character in path for character in "*?["):
+                matches = sorted(match for match in glob.glob(full_path, recursive=True) if os.path.isfile(match))
+                if not matches:
+                    raise ConfigError(f"layer '{layer_name}' setting 'files' has '{path}', which matches no files")
+                self.files += matches
+            else:
+                self.files.append(full_path)
+        # a file can be matched more than once, but is only read once
+        self.files = list(dict.fromkeys(self.files))
+        self.style = style
+        self.features = []
+        for path in self.files:
+            self.features += read_geojson_features(layer_name, path)
+        if converter.crs:
+            # GeoJSON coordinates are longitude and latitude (RFC 7946)
+            try:
+                transformer = pyproj.Transformer.from_crs("EPSG:4326", converter.crs, always_xy=True)
+            except pyproj.exceptions.CRSError as ex:
+                raise ConfigError(f"layer '{layer_name}' cannot project its features to crs '{converter.crs}': "
+                                  f"{ex}") from ex
+
+            def transform_position(position):
+                (x, y) = transformer.transform(position[0], position[1])
+                return [x, y] + list(position[2:])
+
+            self.features = [dict(feature, geometry=transform_geometry(feature.get("geometry"), transform_position))
+                             for feature in self.features]
+
+    def has_image(self):
+        return False
+
+    def has_legend(self):
+        return False
+
+    def check(self, ds):
+        err = super().check(ds)
+        if err:
+            return err
+        self.set_case_wise(self.coordinates_vary_by_case(ds))
+
+    def build(self, ds, path):
+        """Write the layer's features, in the data's x and y coordinates, as a GeoJSON FeatureCollection."""
+        with open(path, "w") as f:
+            json.dump({"type": "FeatureCollection", "features": self.features}, f)
+
+    def build_grid_svg(self, ds, path, width, height):
+        """Write an SVG image of the layer's features over the map area of ds, width by height pixels, to draw
+        over other layers' images in the grid view."""
+        with open(path, "w") as f:
+            f.write(geojson_to_svg(self.features, self.get_bounds(ds), width, height, self.style))
+
+
 class LayerFactory:
 
     @staticmethod
@@ -536,7 +829,8 @@ class LayerFactory:
         creator = LayerFactory.CREATORS[layer_type]
         created_layer = creator(converter, layer_name, layer_label, selectors, layer, in_layer_group)
         if not in_layer_group:
-            created_layer.set_grid_view(layer.get("grid_view", True))
+            # layers that are not drawn from images, such as geojson layers, are only shown in the overlay view
+            created_layer.set_grid_view(layer.get("grid_view", True) if created_layer.has_image() else False)
             created_layer.set_overlay_view(layer.get("overlay_view", True))
         return created_layer
 
@@ -553,7 +847,8 @@ class LayerFactory:
             raise ConfigError(f"layer '{layer_name}' has unknown cmap '{cmap}', "
                               f"should be the name of a matplotlib colour map")
         data = layer.get("data", None)
-        return LayerSingleBand(layer, converter, layer_name, layer_label, selectors, layer_band, vmin, vmax, cmap, data)
+        return LayerSingleBand(layer, converter, layer_name, layer_label, selectors, layer_band, vmin, vmax,
+                               cmap, data)
 
     @staticmethod
     def create_mask(converter, layer_name, layer_label, selectors, layer, in_layer_group):
@@ -597,6 +892,54 @@ class LayerFactory:
         return LayerStaticImage(layer, converter, layer_name, layer_label, selectors, image_path)
 
     @staticmethod
+    def create_geojson(converter, layer_name, layer_label, selectors, layer, in_layer_group):
+        if in_layer_group:
+            raise ConfigError(f"geojson layer '{layer_name}' cannot be in a layer group")
+        if layer.get("grid_view", False):
+            raise ConfigError(f"geojson layer '{layer_name}' cannot set grid_view, use grid_overlay_layers "
+                              f"to draw it over other layers in the grid view")
+        files = require(layer, "files", "layer", layer_name)
+        if isinstance(files, str):
+            files = [files]
+        if not isinstance(files, list) or len(files) == 0 or not all(isinstance(f, str) for f in files):
+            raise ConfigError(f"layer '{layer_name}' setting 'files' should be a file path or a list of file paths")
+
+        def colour_setting(setting, default):
+            colour = layer.get(setting, default)
+            if colour is None or colour == "none":
+                return None
+            rgb = ColoursToRGB.lookup(colour) if isinstance(colour, str) else None
+            if rgb is None:
+                raise ConfigError(f"layer '{layer_name}' has unknown {setting} '{colour}', "
+                                  f"should be a colour name, #RRGGBB or none")
+            return ColoursToRGB.to_hex(rgb)
+
+        def number_setting(setting, default, max_value=None):
+            value = layer.get(setting, default)
+            if (not isinstance(value, numbers.Number) or isinstance(value, bool) or value < 0
+                    or (max_value is not None and value > max_value)):
+                limit = f"between 0 and {max_value}" if max_value is not None else "0 or more"
+                raise ConfigError(f"layer '{layer_name}' setting '{setting}' should be a number {limit}, "
+                                  f"got '{value}'")
+            return value
+
+        style = {
+            "stroke_colour": colour_setting("stroke_colour", "black"),
+            "stroke_width": number_setting("stroke_width", 2),
+            "stroke_opacity": number_setting("stroke_opacity", 1, max_value=1),
+            "fill_colour": colour_setting("fill_colour", None),
+            "fill_opacity": number_setting("fill_opacity", 0.2, max_value=1),
+            "point_radius": number_setting("point_radius", 4),
+        }
+        grid_overlay_layers = layer.get("grid_overlay_layers", [])
+        if isinstance(grid_overlay_layers, str):
+            grid_overlay_layers = [grid_overlay_layers]
+        if not isinstance(grid_overlay_layers, list) or not all(isinstance(n, str) for n in grid_overlay_layers):
+            raise ConfigError(f"layer '{layer_name}' setting 'grid_overlay_layers' should be a layer name "
+                              f"or a list of layer names")
+        return LayerGeoJSON(layer, converter, layer_name, layer_label, files, style, grid_overlay_layers)
+
+    @staticmethod
     def create_layer_group(converter, layer_name, layer_label, selectors, layer, in_layer_group):
         if in_layer_group:
             raise ConfigError(f"layer group '{layer_name}' cannot be nested inside another layer group")
@@ -619,5 +962,6 @@ LayerFactory.CREATORS = {
     "discrete": LayerFactory.create_discrete,
     "wms": LayerFactory.create_wms,
     "static_image": LayerFactory.create_static_image,
+    "geojson": LayerFactory.create_geojson,
     "layer_group": LayerFactory.create_layer_group,
 }

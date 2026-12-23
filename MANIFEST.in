@@ -6,4 +6,4 @@ include src/netcdf_explorer/api/leaflet_map.js
 include src/netcdf_explorer/misc/cmap.js
 include src/netcdf_explorer/misc/Roboto-Black.ttf
 include src/netcdf_explorer/misc/cmaps/*.json
-
+recursive-include src/netcdf_explorer/geobrowser/static *

@@ -138,9 +138,12 @@ class HtmlView {
         this.grid_container = document.getElementById("grid_container");
         this.timeseries_container = document.getElementById("timeseries_container");
         this.terrain_container = document.getElementById("terrain_container");
+        this.composite_container = document.getElementById("composite_container");
 
         this.grid_view_button = document.getElementById("grid_view_btn");
         this.grid_view_button2 = document.getElementById("grid_view_btn2");
+        this.grid_view_button3 = document.getElementById("grid_view_btn3");
+        this.composite_view_button = document.getElementById("composite_view_btn");
         this.timeseries_view_button = document.getElementById("timeseries_view_btn");
         this.overlay_view_button = document.getElementById("overlay_view_btn");
 
@@ -203,6 +206,15 @@ class HtmlView {
         let r = await fetch("scenes.json");
         this.scenes = await r.json();
 
+        // the features of each geojson layer, which are the same for every scene
+        this.geojson_data = {};
+        for (const layer of this.scenes.layers) {
+            if (layer.geojson_url) {
+                let geojson_response = await fetch(layer.geojson_url);
+                this.geojson_data[layer.name] = await geojson_response.json();
+            }
+        }
+
         if (this.overlay_container) {
             this.lm = new LeafletMap('map', this.scenes.data_height, this.scenes.data_width,
                 async (y_frac, x_frac) => {
@@ -263,7 +275,7 @@ class HtmlView {
 
     bind_view_buttons() {
         // buttons that switch between the grid, overlay and timeseries views
-        [this.grid_view_button, this.grid_view_button2].forEach(button => {
+        [this.grid_view_button, this.grid_view_button2, this.grid_view_button3].forEach(button => {
             if (button) {
                 button.addEventListener("click", (evt) => {
                     this.show_container(this.grid_container);
@@ -274,6 +286,22 @@ class HtmlView {
         if (this.overlay_view_button) {
             this.overlay_view_button.addEventListener("click", (evt) => {
                 this.show_container(this.overlay_container);
+            });
+        }
+
+        if (this.composite_view_button) {
+            this.composite_view_button.addEventListener("click", (evt) => {
+                this.show_container(this.composite_container);
+            });
+        }
+
+        // with more than one composite period, show the table of the period chosen
+        let composite_period_select = document.getElementById("composite_period_select");
+        if (composite_period_select) {
+            composite_period_select.addEventListener("change", (evt) => {
+                document.querySelectorAll("table.composite_table").forEach((table) => {
+                    table.style.display = (table.id === composite_period_select.value + "_composites") ? "" : "none";
+                });
             });
         }
 
@@ -959,7 +987,8 @@ class HtmlView {
     }
 
     show_container(target_container) {
-        let containers = [this.grid_container, this.timeseries_container, this.overlay_container, this.terrain_container];
+        let containers = [this.grid_container, this.timeseries_container, this.overlay_container,
+            this.terrain_container, this.composite_container];
         containers.forEach(container => {
             if (container && container !== target_container) {
                 container.style.display = "none";
@@ -970,6 +999,9 @@ class HtmlView {
                 container.style.display = "block";
             }
         });
+        if (this.lm && target_container && target_container === this.overlay_container) {
+            this.lm.refresh_size();
+        }
     }
 
     set_zoom(zoom) {
@@ -1148,10 +1180,17 @@ class HtmlView {
         this.overlay_urls = {};
 
         for (let idx = this.scenes.layers.length - 1; idx >= 0; idx = idx - 1) {
-            let layer_name = this.scenes.layers[idx].name;
+            let layer = this.scenes.layers[idx];
+            let layer_name = layer.name;
+            if (layer.geojson_url) {
+                // drawn as vectors rather than an image
+                let bounds = this.index[this.current_index].geojson_bounds[layer_name];
+                this.lm.show_geojson_layer(layer_name, this.geojson_data[layer_name], bounds, layer.geojson_style);
+                continue;
+            }
             let image_url = this.update_image(layer_name);
             this.overlay_urls[layer_name] = image_url;
-            this.show_layer_classes(this.scenes.layers[idx]);
+            this.show_layer_classes(layer);
         }
 
         if (this.info_content) {
@@ -1216,15 +1255,21 @@ class HtmlView {
     }
 
     async get_overlay_combined_image() {
+        // the layers to combine, bottom first: [image url, opacity, rgb adjustment], or for a geojson layer
+        // [null, opacity, null, layer] as it is drawn from its features
         let image_urls = [];
         for (let idx = this.scenes.layers.length - 1; idx >= 0; idx = idx - 1) {
             let layer_name = this.scenes.layers[idx].name;
+            let opacity = this.layer_opacities[layer_name];
+            if (this.scenes.layers[idx].geojson_url) {
+                image_urls.push([null, opacity, null, this.scenes.layers[idx]]);
+                continue;
+            }
             let image_url = this.overlay_urls[layer_name];
             let group = this.get_layer_group(layer_name);
             if (group && this.layer_group_active_layers[group] !== layer_name) {
                 continue;
             }
-            let opacity = this.layer_opacities[layer_name];
             // an rgb layer's red, green and blue adjustment, if its sliders have been used
             let rgb_adjustment = this.lm.rgb_adjustments[layer_name] || null;
             image_urls.push([image_url,opacity,rgb_adjustment]);
@@ -1240,21 +1285,32 @@ class HtmlView {
             });
         }
 
-        // combine the layers at the resolution of the main grid, scaling any layer with a different resolution
-        let width = this.scenes.data_width;
-        let height = this.scenes.data_height;
+        // combine the layers at a whole multiple of the main grid's resolution, about 1600 pixels across, so that
+        // geojson outlines are drawn smoothly. Images are scaled up without smoothing, so their pixels stay sharp
+        let scale = Math.max(1, Math.round(1600 / Math.max(this.scenes.data_width, this.scenes.data_height)));
+        let width = this.scenes.data_width * scale;
+        let height = this.scenes.data_height * scale;
         let cnv = new OffscreenCanvas(width, height);
         let ctx = cnv.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
         for(let idx=0; idx<image_urls.length; idx++) {
             let url = image_urls[idx][0]
             let opacity = image_urls[idx][1];
             let rgb_adjustment = image_urls[idx][2];
+            if (url === null) {
+                let layer = image_urls[idx][3];
+                let bounds = this.index[this.current_index].geojson_bounds[layer.name];
+                this.draw_geojson(ctx, this.geojson_data[layer.name], bounds, layer.geojson_style, opacity, width,
+                                  height);
+                continue;
+            }
             let p = make_image_fetcher(url);
             let img = await p;
             if (rgb_adjustment) {
                 // adjust each pixel's red, green and blue as the overlay view's filter does (kept within 0-255)
                 let adjusted = new OffscreenCanvas(width, height);
                 let adjusted_ctx = adjusted.getContext("2d");
+                adjusted_ctx.imageSmoothingEnabled = false;
                 adjusted_ctx.drawImage(img, 0, 0, width, height);
                 let pixels = adjusted_ctx.getImageData(0, 0, width, height);
                 let d = pixels.data;
@@ -1272,6 +1328,75 @@ class HtmlView {
         }
         let blob = await cnv.convertToBlob({"type":"image/png"});
         return URL.createObjectURL(blob);
+    }
+
+    draw_geojson(ctx, data, bounds, style, opacity, width, height) {
+        // draw a geojson layer's features onto a canvas of width by height pixels covering the map area
+        // bounds = [x_min, y_min, x_max, y_max], in the layer's style (see LeafletMap.get_geojson_style)
+        if (!data || !bounds || opacity <= 0) {
+            return;
+        }
+        const [x_min, y_min, x_max, y_max] = bounds;
+        const to_pixel = (position) => [(position[0] - x_min) / (x_max - x_min) * width,
+                                        (y_max - position[1]) / (y_max - y_min) * height];
+        const add_ring = (path, ring) => {
+            ring.forEach((position, index) => {
+                let [x, y] = to_pixel(position);
+                if (index === 0) {
+                    path.moveTo(x, y);
+                } else {
+                    path.lineTo(x, y);
+                }
+            });
+        };
+        const finish = (path, is_line) => {
+            if (style.fill_colour !== null && !is_line) {
+                // lines are never filled; holes in polygons are left unfilled
+                ctx.globalAlpha = style.fill_opacity * opacity;
+                ctx.fillStyle = style.fill_colour;
+                ctx.fill(path, "evenodd");
+            }
+            if (style.stroke_colour !== null && style.stroke_width > 0) {
+                ctx.globalAlpha = style.stroke_opacity * opacity;
+                ctx.strokeStyle = style.stroke_colour;
+                ctx.lineWidth = style.stroke_width;
+                ctx.lineJoin = "round";
+                ctx.stroke(path);
+            }
+        };
+        const draw_geometry = (geometry) => {
+            if (!geometry) {
+                return;
+            }
+            let type = geometry.type, coordinates = geometry.coordinates;
+            if (type === "GeometryCollection") {
+                (geometry.geometries || []).forEach(draw_geometry);
+            } else if (type === "Point" || type === "MultiPoint") {
+                let path = new Path2D();
+                (type === "Point" ? [coordinates] : coordinates).forEach((position) => {
+                    let [x, y] = to_pixel(position);
+                    path.moveTo(x + style.point_radius, y);
+                    path.arc(x, y, style.point_radius, 0, 2 * Math.PI);
+                });
+                finish(path, false);
+            } else if (type === "LineString" || type === "MultiLineString") {
+                let path = new Path2D();
+                (type === "LineString" ? [coordinates] : coordinates).forEach((line) => add_ring(path, line));
+                finish(path, true);
+            } else if (type === "Polygon" || type === "MultiPolygon") {
+                let path = new Path2D();
+                (type === "Polygon" ? [coordinates] : coordinates).forEach((polygon) => {
+                    polygon.forEach((ring) => {
+                        add_ring(path, ring);
+                        path.closePath();
+                    });
+                });
+                finish(path, false);
+            }
+        };
+        let features = data.type === "FeatureCollection" ? data.features : [data];
+        features.forEach((feature) => draw_geometry(feature.type === "Feature" ? feature.geometry : feature));
+        ctx.globalAlpha = 1.0;
     }
 
     setup_drag(elt, header_elt, initial_top, initial_left) {

@@ -1,6 +1,6 @@
 
 # specify which dimension is used to provide the case
-# all the variables referenced in the layers section must include this dimension
+# a layer whose variables don't have this dimension (such as an elevation model) is the same for every case
 
 dimensions:
   case: time
@@ -32,6 +32,7 @@ info:
 # then and/or. Use parentheses to change the order.
 derive_bands:
   EXTENDED_CLOUD_MASK: not (QA_PIXEL & 30 == 0)
+  CLEAR: QA_PIXEL & 30 == 0
   DISCRETE_TEMP: IF(ST > 290, 3, IF(ST > 280, 2, 1))
 
 timeseries:
@@ -47,8 +48,9 @@ layers:
 #     type=mask: layer represents an integer or boolean variable containing a mask
 #     type=single: layer represents a variable containing a continuous quantity
 #     type=discrete: layer represents a variable containing a discrete quantity
-#     type=rgb: layer represents a false colour depiction of three variables
+#     type=rgb: layer represents a colour depiction of three variables
 #     type=wms: layer represents a WMS image obtained from a specified WMS service
+#     type=geojson: layer draws the features in one or more GeoJSON files over the overlay view
 #
 # depending upon the type, other attributes are also available
 #
@@ -65,6 +67,23 @@ layers:
 # The case dimension and time coordinate can only be set at the top of this file.
 #
 # examples of each of the layer types are included below
+
+  # a geojson layer draws the points, lines and polygons in GeoJSON files (longitude and latitude) as vectors
+  # over the overlay view, in one style. Its file paths are relative to the folder holding this file, and can use
+  # wildcards (* ? [...], or ** for any number of folders) to name several files.
+  # a geojson layer has no column of its own in the grid view, but can be drawn over the images of the layers
+  # named in grid_overlay_layers (a layer group's name covers every layer in the group).
+  FEATURES:
+    label: Feature Outlines
+    type: geojson
+    files:
+      # lakes 936 and 941 are in greenland1.nc's area, and lake 193 in greenland2.nc's area
+      - feature_outlines/*.geojson
+    stroke_colour: red   # a colour name, #RRGGBB or none
+    stroke_width: 2      # in screen pixels
+    fill_colour: none    # polygons and points are not filled
+    grid_overlay_layers: [ST, REF]
+
   CLOUD_MASK:
     label: Cloud Mask
     type: mask
@@ -116,7 +135,6 @@ layers:
     data:
       label: "discrete: {value}"
 
-
   REF:
     label: Reflectance
     type: rgb
@@ -149,6 +167,28 @@ layers:
     data:
       label: "Elevation: {value} m"
       fixed: 0
+
+# the composite view (opened from the grid view) combines the cases in each period into one image, for each of
+# the single and rgb layers it names (including layers in a group, such as ST_fine):
+#     periods: monthly (each month of each year) and/or annual (each year), one table each. Optional, both if
+#              not given
+#     for each single or rgb layer:
+#         filter: optional, a variable (or derived band) that is true where a pixel should be used
+#         function: optional, min, max or mean (the default), applied to each pixel over the period's cases
+#     a wms layer has no settings, and shows its map in every row
+#     a geojson layer has no column of its own, and is drawn over the images of the layers named in its
+#     overlay_layers setting (by default, every column)
+composite_view:
+  periods: [monthly, annual]
+  layers:
+    FEATURES:
+      overlay_layers: [ST_fine, REF]
+    ST_fine:
+      filter: CLEAR
+    REF:
+      filter: CLEAR
+      function: max
+    OSM:
 
 terrain_view:
   based_on_layer: Copernicus_DEM

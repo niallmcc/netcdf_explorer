@@ -1,0 +1,7 @@
+{
+  "code": "EPSG:3006",
+  "name": "Sweden SWEREF99 TM",
+  "group": "National grids",
+  "proj4": "+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs",
+  "areaOfUse": [10.03, 54.96, 24.17, 69.07]
+}

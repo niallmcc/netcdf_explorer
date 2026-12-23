@@ -21,7 +21,7 @@ from netcdf_explorer.api.html_generator import HTMLGenerator
 from netcdf_explorer.api.layers import LayerFactory
 
 TEST_FOLDER = os.path.dirname(os.path.abspath(__file__))
-INPUT_PATH = os.path.join(TEST_FOLDER, "greenland.nc")
+INPUT_PATH = os.path.join(TEST_FOLDER, "greenland1.nc")
 CONFIG_PATH = os.path.join(TEST_FOLDER, "example_layers.yaml")
 
 # the test dataset has 12 cases (time steps) on a grid 320 wide and 256 high (dimensions ni and nj).
@@ -59,8 +59,14 @@ def run_cli_expecting_failure(module, args, cwd):
 
 
 def load_example_config():
+    """Load example_layers.yaml, with its geojson file paths made absolute, so the configuration can be used from
+    any folder, or written to a temporary folder."""
     with open(CONFIG_PATH) as f:
-        return yaml.load(f, Loader=yaml.FullLoader)
+        config = yaml.load(f, Loader=yaml.FullLoader)
+    for layer in config["layers"].values():
+        if layer["type"] == "geojson":
+            layer["files"] = [os.path.join(TEST_FOLDER, path) for path in layer["files"]]
+    return config
 
 
 # a stand-in for HTMLGenerator, providing the attributes LayerFactory reads from it
@@ -143,7 +149,7 @@ class Test(unittest.TestCase):
         with open(CONFIG_PATH) as f:
             config = yaml.load(f, Loader=yaml.FullLoader)
         gen = HTMLGenerator(config=config, input_path=INPUT_PATH, output_folder=output_folder, title="greenland",
-                            add_download_link=True, filter_controls=True)
+                            add_download_link=True, filter_controls=True, config_folder=TEST_FOLDER)
         gen.run()
         self.check_html_output(output_folder, expect_download_link=True)
 
@@ -172,6 +178,49 @@ class Test(unittest.TestCase):
         self.assertEqual(len(csv_timestamps), 2)
         self.assertEqual(csv_timestamps, sorted(csv_timestamps))
         self.assertEqual(csv_timestamps, timestamps)
+
+    def test_geobrowser_commandline(self):
+        html_folder = os.path.join(self.output_dir, "greenland")
+        run_cli("netcdf_explorer.cli.generate_html",
+                ["--input-path", INPUT_PATH, "--title", "greenland", "--output-folder", html_folder,
+                 "--config-path", CONFIG_PATH], cwd=self.output_dir)
+        geobrowser_folder = os.path.join(self.output_dir, "geobrowser")
+        run_cli("netcdf_explorer.cli.generate_geobrowser_html",
+                ["--input-folders", html_folder, "--output-folder", geobrowser_folder, "--period", "monthly",
+                 "--layers", "REF", "ST_fine", "--title", "Greenland", "--projection", "EPSG:3413"],
+                cwd=self.output_dir)
+
+        with open(os.path.join(geobrowser_folder, "data", "index.json")) as f:
+            index = json.load(f)
+        box = index["boxes"]["greenland"]
+        # the example has no crs, so its coordinates are longitude and latitude
+        self.assertEqual(box["crs"], "EPSG:4326")
+        self.assertLess(box["min_x"], box["max_x"])
+        self.assertLess(box["min_y"], box["max_y"])
+        self.assertEqual(box["url"], "../greenland/index.html")
+        # a time range for each month with cases, each with an image for both layers, copied into the output
+        self.assertEqual(sorted(box["layers"]), ["2013-09", "2013-10", "2014-03", "2014-04", "2014-05", "2014-06",
+                                                 "2014-07"])
+        self.assertEqual(index["time_range_labels"]["2014-04"], "April 2014")
+        for images in box["layers"].values():
+            self.assertEqual(sorted(images), ["REF", "ST_fine"])
+            for src in images.values():
+                self.assertTrue(os.path.isfile(os.path.join(geobrowser_folder, src)), f"missing {src}")
+        self.assertEqual(index["layer_labels"]["REF"], "Reflectance (max, where CLEAR)")
+        # the outlines drawn over these layers in the composite view, one feature per file
+        self.assertEqual(sorted(box["features"]), ["936", "941"])
+        for feature in box["features"].values():
+            self.assertTrue(os.path.isfile(os.path.join(geobrowser_folder, feature["outline"])))
+            self.assertEqual(feature["colour"], "#FF0000")
+        with open(os.path.join(geobrowser_folder, "index.js")) as f:
+            self.assertIn('{"layer": "REF", "projection": "EPSG:3413"}', f.read())
+
+        # a folder that generate_html did not write composites to is an error
+        result = run_cli_expecting_failure("netcdf_explorer.cli.generate_geobrowser_html",
+                                           ["--input-folders", html_folder, self.output_dir,
+                                            "--output-folder", geobrowser_folder, "--period", "monthly",
+                                            "--layers", "REF"], cwd=self.output_dir)
+        self.assertIn("has no composites.json", result.stderr)
 
     def test_bigplot(self):
         output_path = os.path.join(self.output_dir, "greenland.png")
@@ -363,6 +412,7 @@ class TestLayerDimensions(unittest.TestCase):
         # ST is on the full resolution grid, not the coarse grid this layer is set up for
         config["layers"]["ST"]["layers"]["coarse"]["band"] = "ST"
         del config["layers"]["OSM"]
+        del config["composite_view"]["layers"]["OSM"]
         with tempfile.TemporaryDirectory() as tmp, self.assertLogs(level="WARNING") as logs:
             HTMLGenerator(config=config, input_path=INPUT_PATH, output_folder=tmp, title="t",
                           add_download_link=False, show_progress=False).run()

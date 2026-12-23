@@ -1,6 +1,6 @@
 # netcdf_explorer
 
-Tools for generating static HTML and images for visualising array data read from a netcdf4 file.
+Tools for generating static HTML and images for visualising array data read from netcdf4 files.
 
 ## Screenshots
 
@@ -32,15 +32,16 @@ pip install git+https://github.com/niallmcc/netcdf_explorer.git
 Use `generate_html` to create a static HTML file and images from a netcdf4 file
 
 ```
-wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/greenland.nc
-wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/example_layers.yaml
-generate_html --input-path greenland.nc --title "greenland" --output-folder output_folder_with_html --config-path example_layers.yaml
+wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/greenland1.nc
+wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/example_layers_basic.yaml
+generate_html --input-path greenland1.nc --title "greenland1" --output-folder output_folder_with_html --config-path example_layers_basic.yaml
 ```
 
 This will:
 
-* read a dataset from file `greenland.nc`
-* create HTML output with layers defined in the file `example_layers.yaml` (see below) entitled "greenland"
+* read a dataset from file `greenland1.nc`
+* create HTML output entitled "greenland1", with the surface temperature and reflectance layers defined in the file
+  `example_layers_basic.yaml` (see below)
 * note - configuration files must be supplied in yaml format (.yml or .yaml)
 * write the generated output html, image files and other associated files to folder `output_folder_with_html`
 
@@ -50,8 +51,12 @@ Open the file `output_folder_with_html/index.html` in your browser to explore th
 
 You will need to define a YAML file which maps variables in the input dataset to layers in the generated visualisations
 
-See the [configuration file guide](docs/configuration.md) for every setting. This
-[commented example configuration file](test/netcdf_explorer_tests/example_layers.yaml) is a good starting point.
+See the [configuration file guide](docs/configuration.md) for every setting. There are two commented example
+configuration files:
+
+* the [basic example](test/netcdf_explorer_tests/example_layers_basic.yaml) is a good starting point, displaying the
+  reflectance and surface temperature bands
+* the [advanced example](test/netcdf_explorer_tests/example_layers.yaml) uses the full range of features
 
 ### common command line options
 
@@ -70,6 +75,35 @@ See the [configuration file guide](docs/configuration.md) for every setting. Thi
  | --sample-cases  | specify which cases to display                             | --sample-cases 4 10 12    |
  | --download-data | include a link to download the input data in the generated html | --download-data | 
 
+## generate_geobrowser_html
+
+Use `generate_geobrowser_html` to link together the pages that `generate_html` wrote for several areas, on one map.
+Each area is shown as a box on an OpenStreetMap map, showing the area's composites (see `composite_view` in the
+[configuration file guide](docs/configuration.md#composite_view)) when the map is zoomed in, with a menu to choose
+the month or year. Clicking a box opens its `generate_html` page.
+
+```
+generate_html --input-path area1.nc --title "Area 1" --output-folder area1 --config-path config.yaml
+generate_html --input-path area2.nc --title "Area 2" --output-folder area2 --config-path config.yaml
+generate_geobrowser_html --input-folders area1 area2 --output-folder geobrowser --period monthly --layers REF ST_fine
+```
+
+Open `geobrowser/index.html` to explore the areas. The composite images are copied into the geobrowser's output
+folder, but each box links to its `generate_html` page by a relative path (here, `../area1/index.html`), so keep the
+folders side by side and serve them from a folder that holds them all.
+
+| option          | description                                                                                        | example                    |
+|-----------------|----------------------------------------------------------------------------------------------------|----------------------------|
+| --input-folders | the output folders of `generate_html` runs whose configuration has a `composite_view`              | --input-folders area1 area2 |
+| --output-folder | the folder to write the geobrowser to (default `geobrowser_output`)                                 | --output-folder geobrowser |
+| --period        | the composite period to show: `monthly` or `annual`                                                | --period annual            |
+| --layers        | the composite layers to show, chosen from a menu; the first is shown initially                     | --layers REF ST_fine       |
+| --title         | the page title (default "Geobrowser")                                                              | --title "Greenland lakes"  |
+| --projection    | the map projection shown initially (default EPSG:4326); the page has a menu to change it           | --projection EPSG:3413     |
+
+The `geojson` layers that the composite view draws over the chosen layers are shown as outlines. Each GeoJSON file
+is one feature, named after its file (for example `936` for `936.geojson`), and can be found with the page's search
+box. Features outside an area's box are left out of that box.
 
 ## thumbnail
 
@@ -198,6 +232,8 @@ This repo incorporates code from:
 |-----------|----------------------|------------------------------------------------------------------------------------|
 | leafletjs | BSD 2-Clause License | [https://leafletjs.com/](https://leafletjs.com/)                                   |
 | babylonJS | Apache V2 License    | [https://github.com/BabylonJS/Babylon.js](https://github.com/BabylonJS/Babylon.js) |
+| proj4js   | MIT License          | [https://github.com/proj4js/proj4js](https://github.com/proj4js/proj4js)           |
+| Proj4Leaflet | BSD 2-Clause License | [https://github.com/kartena/Proj4Leaflet](https://github.com/kartena/Proj4Leaflet) |
 | dygraphs  | MIT License          | [https://github.com/danvk/dygraphs](https://github.com/danvk/dygraphs)             |
 
 
