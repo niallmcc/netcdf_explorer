@@ -33,19 +33,15 @@ Use `generate_html` to create a static HTML file and images from a netcdf4 file
 
 ```
 wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/greenland1.nc
-wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/example_layers.yaml
-mkdir feature_outlines
-wget -P feature_outlines https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/feature_outlines/936.geojson
-wget -P feature_outlines https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/feature_outlines/941.geojson
-wget -P feature_outlines https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/feature_outlines/193.geojson
-generate_html --input-path greenland1.nc --title "greenland1" --output-folder output_folder_with_html --config-path example_layers.yaml
+wget https://github.com/niallmcc/netcdf_explorer/raw/main/test/netcdf_explorer_tests/example_layers_basic.yaml
+generate_html --input-path greenland1.nc --title "greenland1" --output-folder output_folder_with_html --config-path example_layers_basic.yaml
 ```
 
 This will:
 
 * read a dataset from file `greenland1.nc`
-* create HTML output with layers defined in the file `example_layers.yaml` (see below) entitled "greenland", with
-  lake outlines read from the GeoJSON files in `feature_outlines`
+* create HTML output entitled "greenland1", with the surface temperature and reflectance layers defined in the file
+  `example_layers_basic.yaml` (see below)
 * note - configuration files must be supplied in yaml format (.yml or .yaml)
 * write the generated output html, image files and other associated files to folder `output_folder_with_html`
 
@@ -55,8 +51,12 @@ Open the file `output_folder_with_html/index.html` in your browser to explore th
 
 You will need to define a YAML file which maps variables in the input dataset to layers in the generated visualisations
 
-See the [configuration file guide](docs/configuration.md) for every setting. This
-[commented example configuration file](test/netcdf_explorer_tests/example_layers.yaml) is a good starting point.
+See the [configuration file guide](docs/configuration.md) for every setting. There are two commented example
+configuration files:
+
+* the [basic example](test/netcdf_explorer_tests/example_layers_basic.yaml) is a good starting point, displaying the
+  reflectance and surface temperature bands
+* the [advanced example](test/netcdf_explorer_tests/example_layers.yaml) uses the full range of features
 
 ### common command line options
 

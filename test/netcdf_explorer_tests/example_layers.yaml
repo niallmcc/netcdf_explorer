@@ -48,7 +48,7 @@ layers:
 #     type=mask: layer represents an integer or boolean variable containing a mask
 #     type=single: layer represents a variable containing a continuous quantity
 #     type=discrete: layer represents a variable containing a discrete quantity
-#     type=rgb: layer represents a false colour depiction of three variables
+#     type=rgb: layer represents a colour depiction of three variables
 #     type=wms: layer represents a WMS image obtained from a specified WMS service
 #     type=geojson: layer draws the features in one or more GeoJSON files over the overlay view
 #
@@ -135,7 +135,6 @@ layers:
     data:
       label: "discrete: {value}"
 
-
   REF:
     label: Reflectance
     type: rgb
@@ -190,8 +189,6 @@ composite_view:
       filter: CLEAR
       function: max
     OSM:
-
-
 
 terrain_view:
   based_on_layer: Copernicus_DEM

@@ -2,6 +2,13 @@
 
 python -m netcdf_explorer.cli.generate_html \
     --input-path  greenland1.nc \
+    --title "Greenland1 Basic" \
+    --output-folder test_output_html1_basic \
+    --config-path example_layers_basic.yaml \
+    --download-data
+
+python -m netcdf_explorer.cli.generate_html \
+    --input-path  greenland1.nc \
     --title Greenland1 \
     --output-folder test_output_html1 \
     --config-path example_layers.yaml \

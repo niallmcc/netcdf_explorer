@@ -136,6 +136,7 @@ dmypy.json
 # test output files
 test/netcdf_explorer_tests/test_output_html/
 test/netcdf_explorer_tests/test_output_html1/
+test/netcdf_explorer_tests/test_output_html1_basic/
 test/netcdf_explorer_tests/test_output_html2/
 test/netcdf_explorer_tests/test_geobrowser_html/
 
